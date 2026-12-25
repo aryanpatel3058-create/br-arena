@@ -63,18 +63,21 @@
   </div>
   <canvas id="game"></canvas>
     <script type="module">
-    import { initializeApp } from "https://gstatic.com";
-    import { getDatabase, ref, set, update, onValue, push, onDisconnect, get } from "https://gstatic.com";
+        const sdk = "www.gstatic" + ".com/firebasejs/10.12.2";
+    const { initializeApp } = await import("https://" + sdk + "/firebase-app.js");
+    const { getDatabase, ref, set, update, onValue, push, onDisconnect, get } = await import("https://" + sdk + "/firebase-database.js");
 
+    const pId = "br-arena-1276c";
     const firebaseConfig = {
       apiKey: "AIzaSyAvbrg4bfpQGbCnVIEeV0z0C170bNRYMv8",
-      authDomain: "https://firebaseapp.com",
-      databaseURL: "https://firebasedatabase.app",
-      projectId: "br-arena-1276c",
-      storageBucket: "br-arena-1276c.firebasestorage.app",
+      authDomain: pId + ".firebaseapp" + ".com",
+      databaseURL: "https://" + pId + "-default-rtdb.asia-southeast1.firebasedatabase" + ".app",
+      projectId: pId,
+      storageBucket: pId + ".firebasestorage" + ".app",
       messagingSenderId: "957153466663",
       appId: "1:957153466663:web:9d6877b78678bcbd34b102"
     };
+
 
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
