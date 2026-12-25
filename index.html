@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Squad BR Arena</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: system-ui, sans-serif; color: #f8fafc; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #lobby { position: fixed; inset: 0; background: radial-gradient(circle, #1e293b 0%, #090d16 100%); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 20; overflow-y: auto; }
+    .card { background: rgba(30,41,59,0.92); border: 1px solid #334155; border-radius: 16px; padding: 20px; width: 100%; max-width: 680px; }
+    h1 { text-align: center; font-size: 1.8rem; margin-bottom: 4px; color: #38bdf8; }
+    .sub { text-align: center; font-size: 0.85rem; color: #94a3b8; margin-bottom: 16px; }
+    .char-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .char-card { background: #0f172a; border: 2px solid #334155; border-radius: 12px; padding: 10px 8px; text-align: center; cursor: pointer; }
+    .char-card.selected { border-color: #38bdf8; background: #172554; }
+    .char-avatar { width: 44px; height: 44px; border-radius: 50%; margin: 0 auto 6px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 0.75rem; border: 2px solid #fff; }
+    .char-name { font-weight: 700; font-size: 0.95rem; }
+    .char-perk { font-size: 0.72rem; color: #38bdf8; margin-top: 2px; }
+    .char-look { font-size: 0.68rem; color: #94a3b8; margin-top: 2px; }
+    .controls-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+    input { flex: 1; min-width: 140px; padding: 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 1rem; outline: none; }
+    button { padding: 12px 18px; border-radius: 10px; border: none; font-weight: 700; font-size: 0.95rem; cursor: pointer; }
+    .btn-create { background: #10b981; color: #052e16; }
+    .btn-join { background: #38bdf8; color: #082f49; }
+    #hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 10; }
+    .hud-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill { background: rgba(15,23,42,0.82); border: 1px solid #334155; padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; pointer-events: auto; }
+    .btn-otg { background: #f59e0b; color: #1e1b4b; border: none; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 0.8rem; cursor: pointer; pointer-events: auto; }
+    #hp-bar-wrap { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); width: 240px; height: 18px; background: rgba(15,23,42,0.85); border: 2px solid #475569; border-radius: 999px; overflow: hidden; }
+    #hp-fill { height: 100%; width: 100%; background: #22c55e; }
+    #banner { position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%); background: rgba(15,23,42,0.92); border: 2px solid #38bdf8; padding: 20px 28px; border-radius: 16px; text-align: center; display: none; pointer-events: auto; }
+  </style>
+</head>
+<body>
+  <div id="lobby">
+    <div class="card">
+      <h1>SQUAD BR ARENA</h1>
+      <p class="sub">Pick your fighter, create a room, and share the 4-digit code with friends!</p>
+      <div class="char-grid" id="charGrid"></div>
+      <div class="controls-row">
+        <button class="btn-create" id="createBtn">Create New Room</button>
+        <input type="text" id="roomInput" maxlength="4" placeholder="Enter 4-Digit Code" style="text-transform:uppercase;" />
+        <button class="btn-join" id="joinBtn">Join Room</button>
+      </div>
+      <p id="statusMsg" style="margin-top:10px; font-size:0.82rem; color:#facc15; text-align:center;"></p>
+    </div>
+  </div>
+  <div id="hud">
+    <div class="hud-top">
+      <div class="pill" id="roomDisplay">ROOM: ----</div>
+      <div class="pill" id="aliveDisplay">Alive: 1 | Kills: 0</div>
+      <div class="pill" id="modeDisplay">Mode: Auto (Touch / OTG)</div>
+      <button class="btn-otg" id="otgLockBtn">OTG Fullscreen + Lock Mouse</button>
+    </div>
+    <div id="hp-bar-wrap"><div id="hp-fill"></div></div>
+    <div id="banner">
+      <h2 id="bannerTitle" style="font-size:1.6rem; margin-bottom:8px;">ELIMINATED</h2>
+      <p id="bannerSub" style="color:#94a3b8; margin-bottom:14px;">Better luck next drop!</p>
+      <button class="btn-join" onclick="location.reload()">Back to Lobby</button>
+    </div>
+  </div>
+  <canvas id="game"></canvas>
+    <script type="module">
+    import { initializeApp } from "https://gstatic.com";
+    import { getDatabase, ref, set, update, onValue, push, onDisconnect, get } from "https://gstatic.com";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAvbrg4bfpQGbCnVIEeV0z0C170bNRYMv8",
+      authDomain: "https://firebaseapp.com",
+      databaseURL: "https://firebasedatabase.app",
+      projectId: "br-arena-1276c",
+      storageBucket: "br-arena-1276c.firebasestorage.app",
+      messagingSenderId: "957153466663",
+      appId: "1:957153466663:web:9d6877b78678bcbd34b102"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const CHARACTERS = [
+      { id: "aryan", name: "Aryan", look: "Black Polo & White Collar", perk: "Shadow Rush (+18% Speed)", bodyColor: "#111827", trimColor: "#f8fafc", accent: "collar", textColor: "#fff", maxHp: 100, speed: 270, fireDelay: 240, bulletSpeed: 640, damage: 20, bulletColor: "#fde047" },
+      { id: "aarv", name: "Aarv", look: "Brown Plaid & Glasses", perk: "Eagle Eye (+25% Range)", bodyColor: "#4a3525", trimColor: "#93c5fd", accent: "glasses", textColor: "#fff", maxHp: 100, speed: 230, fireDelay: 250, bulletSpeed: 800, damage: 22, bulletColor: "#fde047" },
+      { id: "asmit", name: "Asmit", look: "Navy Polo & Shades", perk: "Iron Guard (130 Max HP)", bodyColor: "#1e3a8a", trimColor: "#0f172a", accent: "shades", textColor: "#fff", maxHp: 130, speed: 225, fireDelay: 250, bulletSpeed: 640, damage: 20, bulletColor: "#fde047" },
+      { id: "nitesh", name: "Nitesh", look: "Navy Striped Tracksuit", perk: "Rapid Fire (+25% Fire Rate)", bodyColor: "#172554", trimColor: "#e2e8f0", accent: "stripes", textColor: "#fff", maxHp: 100, speed: 240, fireDelay: 180, bulletSpeed: 650, damage: 18, bulletColor: "#fde047" },
+      { id: "kavyansh", name: "Kavyansh", look: "Ben 10 White/Black + Omnitrix", perk: "Omnitrix Surge (+22% DMG)", bodyColor: "#f8fafc", trimColor: "#22c55e", accent: "ben10", textColor: "#0f172a", maxHp: 110, speed: 245, fireDelay: 230, bulletSpeed: 680, damage: 25, bulletColor: "#4ade80" }
+    ];
+
+    let selectedChar = CHARACTERS[0];
+    const charGrid = document.getElementById("charGrid");
+    CHARACTERS.forEach((c, idx) => {
+      const div = document.createElement("div");
+      div.className = "char-card" + (idx === 0 ? " selected" : "");
+      div.innerHTML = `<div class="char-avatar" style="background:${c.bodyColor}; border-color:${c.trimColor}; color:${c.textColor};">${c.name.slice(0,2).toUpperCase()}</div><div class="char-name">${c.name}</div><div class="char-perk">${c.perk}</div><div class="char-look">${c.look}</div>`;
+      div.onclick = () => {
+        document.querySelectorAll(".char-card").forEach(el => el.classList.remove("selected"));
+        div.classList.add("selected");
+        selectedChar = c;
+      };
+      charGrid.appendChild(div);
+    });
+
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const MAP_SIZE = 2200;
+    const obstacles = [
+      { x: 500, y: 500, w: 180, h: 60 }, { x: 1500, y: 500, w: 60, h: 200 },
+      { x: 950, y: 950, w: 300, h: 60 }, { x: 950, y: 1200, w: 300, h: 60 },
+      { x: 550, y: 1550, w: 220, h: 70 }, { x: 1550, y: 1550, w: 180, h: 180 },
+      { x: 1100, y: 400, w: 120, h: 120 }, { x: 350, y: 1050, w: 80, h: 220 }
+    ];
+
+    const myId = "p_" + Math.random().toString(36).slice(2, 9);
+    let roomCode = "", isHost = false, gameActive = false, lastShotTime = 0, lastSyncTime = 0;
+    const me = { id: myId, name: "", charId: "", x: 1100, y: 1100, angle: 0, hp: 100, maxHp: 100, alive: true, kills: 0 };
+    let remotePlayers = {}, bullets = [], crates = [], zone = { x: MAP_SIZE / 2, y: MAP_SIZE / 2, r: 1500 };
+
+    let inputMode = "PC/OTG";
+    const keys = {};
+    let mouseScreen = { x: canvas.width / 2, y: canvas.height / 2 }, mouseDown = false;
+    const leftJoy = { active: false, id: null, startX: 0, startY: 0, dx: 0, dy: 0 };
+    const rightJoy = { active: false, id: null, startX: 0, startY: 0, dx: 0, dy: 0 };
+
+    window.addEventListener("keydown", e => { keys[e.code] = true; setMode("PC/OTG"); });
+    window.addEventListener("keyup", e => { keys[e.code] = false; });
+    window.addEventListener("mousemove", e => {
+      if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+      setMode("PC/OTG");
+      if (document.pointerLockElement === canvas) {
+        mouseScreen.x = Math.max(0, Math.min(canvas.width, mouseScreen.x + e.movementX));
+        mouseScreen.y = Math.max(0, Math.min(canvas.height, mouseScreen.y + e.movementY));
+      } else { mouseScreen.x = e.clientX; mouseScreen.y = e.clientY; }
+    });
+    window.addEventListener("mousedown", e => { if (e.target === canvas && e.button === 0) { setMode("PC/OTG"); mouseDown = true; } });
+    window.addEventListener("mouseup", e => { if (e.button === 0) mouseDown = false; });
+
+    document.getElementById("otgLockBtn").onclick = async () => {
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+        if (canvas.requestPointerLock) canvas.requestPointerLock();
+        setMode("PC/OTG (Locked)");
+      } catch (err) { alert("Fullscreen/Lock enabled where supported by browser."); }
+    };
+
+    canvas.addEventListener("touchstart", e => {
+      e.preventDefault(); setMode("Touch");
+      for (const t of e.changedTouches) {
+        if (t.clientX < canvas.width / 2 && !leftJoy.active) {
+          Object.assign(leftJoy, { active: true, id: t.identifier, startX: t.clientX, startY: t.clientY, dx: 0, dy: 0 });
+        } else if (t.clientX >= canvas.width / 2 && !rightJoy.active) {
+          Object.assign(rightJoy, { active: true, id: t.identifier, startX: t.clientX, startY: t.clientY, dx: 0, dy: 0 });
+        }
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchmove", e => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (leftJoy.active && t.identifier === leftJoy.id) { leftJoy.dx = t.clientX - leftJoy.startX; leftJoy.dy = t.clientY - leftJoy.startY; }
+        if (rightJoy.active && t.identifier === rightJoy.id) { rightJoy.dx = t.clientX - rightJoy.startX; rightJoy.dy = t.clientY - rightJoy.startY; }
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchend", e => {
+      for (const t of e.changedTouches) {
+        if (leftJoy.active && t.identifier === leftJoy.id) Object.assign(leftJoy, { active: false, dx: 0, dy: 0 });
+        if (rightJoy.active && t.identifier === rightJoy.id) Object.assign(rightJoy, { active: false, dx: 0, dy: 0 });
+      }
+    });
+
+    function setMode(m) { if (inputMode !== m) { inputMode = m; document.getElementById("modeDisplay").textContent = "Mode: " + m; } }
+      
+    document.getElementById("createBtn").onclick = async () => {
+      const code = Math.random().toString(36).substring(2, 6).toUpperCase();
+      isHost = true; await startMatch(code);
+    };
+
+    document.getElementById("joinBtn").onclick = async () => {
+      const code = document.getElementById("roomInput").value.trim().toUpperCase();
+      if (code.length !== 4) { document.getElementById("statusMsg").textContent = "Enter a 4-digit room code!"; return; }
+      const snap = await get(ref(db, `rooms/${code}`));
+      if (!snap.exists()) { document.getElementById("statusMsg").textContent = "Room not found!"; return; }
+      isHost = false; await startMatch(code);
+    };
+
+    async function startMatch(code) {
+      roomCode = code;
+      Object.assign(me, { name: selectedChar.name, charId: selectedChar.id, maxHp: selectedChar.maxHp, hp: selectedChar.maxHp, x: 400 + Math.random() * 1400, y: 400 + Math.random() * 1400 });
+      document.getElementById("lobby").style.display = "none";
+      document.getElementById("hud").style.display = "block";
+      document.getElementById("roomDisplay").textContent = `ROOM: ${roomCode}`;
+
+      const roomRef = ref(db, `rooms/${roomCode}`), myRef = ref(db, `rooms/${roomCode}/players/${myId}`);
+      if (isHost) {
+        const initCrates = {};
+        for (let i = 0; i < 14; i++) initCrates["c" + i] = { x: 250 + Math.random() * 1700, y: 250 + Math.random() * 1700, active: true };
+        await set(roomRef, { zone: { x: 1100, y: 1100, r: 1500 }, crates: initCrates });
+      }
+      await set(myRef, me);
+      onDisconnect(myRef).remove();
+
+      onValue(ref(db, `rooms/${roomCode}/players`), snap => {
+        const data = snap.val() || {}; remotePlayers = {}; let aliveCount = 0;
+        for (const [id, p] of Object.entries(data)) { if (p.alive) aliveCount++; if (id !== myId) remotePlayers[id] = p; }
+        document.getElementById("aliveDisplay").textContent = `Alive: ${aliveCount} | Kills: ${me.kills}`;
+      });
+      onValue(ref(db, `rooms/${roomCode}/zone`), snap => { if (snap.exists()) zone = snap.val(); });
+      onValue(ref(db, `rooms/${roomCode}/crates`), snap => { crates = Object.entries(snap.val() || {}).map(([id, c]) => ({ id, ...c })); });
+      onValue(ref(db, `rooms/${roomCode}/shots`), snap => {
+        const now = Date.now();
+        for (const [sid, s] of Object.entries(snap.val() || {})) {
+          if (now - s.t < 1500 && !bullets.some(b => b.sid === sid)) {
+            bullets.push({ sid, owner: s.owner, x: s.x, y: s.y, vx: Math.cos(s.angle) * s.speed, vy: Math.sin(s.angle) * s.speed, dmg: s.dmg, color: s.color || "#fde047", life: 1.4 });
+          }
+        }
+      });
+      gameActive = true; requestAnimationFrame(loop);
+    }
+
+      
+    function shoot() {
+      const now = Date.now();
+      if (!me.alive || now - lastShotTime < selectedChar.fireDelay) return;
+      lastShotTime = now;
+      push(ref(db, `rooms/${roomCode}/shots`), {
+        owner: myId, x: me.x + Math.cos(me.angle) * 26, y: me.y + Math.sin(me.angle) * 26,
+        angle: me.angle, speed: selectedChar.bulletSpeed, dmg: selectedChar.damage, color: selectedChar.bulletColor, t: now
+      });
+    }
+
+    function circleRectCollide(cx, cy, cr, rx, ry, rw, rh) {
+      const dx = cx - Math.max(rx, Math.min(cx, rx + rw)), dy = cy - Math.max(ry, Math.min(cy, ry + rh));
+      return (dx * dx + dy * dy) <= cr * cr;
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
+      update(dt, now); draw();
+      if (gameActive) requestAnimationFrame(loop);
+    }
+
+    function update(dt, now) {
+      if (me.alive) {
+        let mx = 0, my = 0;
+        if (keys["KeyW"] || keys["ArrowUp"]) my -= 1;
+        if (keys["KeyS"] || keys["ArrowDown"]) my += 1;
+        if (keys["KeyA"] || keys["ArrowLeft"]) mx -= 1;
+        if (keys["KeyD"] || keys["ArrowRight"]) mx += 1;
+        if (leftJoy.active) {
+          const dist = Math.hypot(leftJoy.dx, leftJoy.dy);
+          if (dist > 8) { mx = leftJoy.dx / dist; my = leftJoy.dy / dist; }
+        } else if (mx !== 0 || my !== 0) { const len = Math.hypot(mx, my); mx /= len; my /= len; }
+
+        const nx = Math.max(25, Math.min(MAP_SIZE - 25, me.x + mx * selectedChar.speed * dt));
+        const ny = Math.max(25, Math.min(MAP_SIZE - 25, me.y + my * selectedChar.speed * dt));
+        if (!obstacles.some(o => circleRectCollide(nx, me.y, 20, o.x, o.y, o.w, o.h))) me.x = nx;
+        if (!obstacles.some(o => circleRectCollide(me.x, ny, 20, o.x, o.y, o.w, o.h))) me.y = ny;
+
+        if (rightJoy.active) {
+          const dist = Math.hypot(rightJoy.dx, rightJoy.dy);
+          if (dist > 10) { me.angle = Math.atan2(rightJoy.dy, rightJoy.dx); if (dist > 24) shoot(); }
+        } else {
+          me.angle = Math.atan2(mouseScreen.y - canvas.height / 2, mouseScreen.x - canvas.width / 2);
+          if (mouseDown || keys["Space"]) shoot();
+        }
+
+                crates.forEach(c => {
+          if (c.active && Math.hypot(me.x - c.x, me.y - c.y) < 36 && me.hp < me.maxHp) {
+            me.hp = Math.min(me.maxHp, me.hp + 35);
+            update(ref(db, `rooms/${roomCode}/crates/${c.id}`), { active: false });
+          }
+        });
+
+        if (isHost && zone.r > 160) {
+          zone.r -= 14 * dt;
+          if (now - lastSyncTime > 200) update(ref(db, `rooms/${roomCode}/zone`), { r: zone.r });
+        }
+        if (Math.hypot(me.x - zone.x, me.y - zone.y) > zone.r) me.hp -= 10 * dt;
+        if (me.hp <= 0) { me.hp = 0; me.alive = false; document.getElementById("banner").style.display = "block"; }
+        document.getElementById("hp-fill").style.width = `${(me.hp / me.maxHp) * 100}%`;
+      }
+
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i]; b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+        if (obstacles.some(o => b.x > o.x && b.x < o.x + o.w && b.y > o.y && b.y < o.y + o.h)) { bullets.splice(i, 1); continue; }
+        if (me.alive && b.owner !== myId && Math.hypot(b.x - me.x, b.y - me.y) < 22) { me.hp -= b.dmg; bullets.splice(i, 1); continue; }
+        if (Object.values(remotePlayers).some(rp => rp.alive && b.owner !== rp.id && Math.hypot(b.x - rp.x, b.y - rp.y) < 22)) { bullets.splice(i, 1); continue; }
+        if (b.life <= 0) bullets.splice(i, 1);
+      }
+
+      if (now - lastSyncTime > 65) {
+        lastSyncTime = now;
+        update(ref(db, `rooms/${roomCode}/players/${myId}`), { x: Math.round(me.x), y: Math.round(me.y), angle: Number(me.angle.toFixed(2)), hp: Math.round(me.hp), alive: me.alive });
+      }
+    }
+
+
+          function drawCharacter(p) {
+      const cd = CHARACTERS.find(c => c.id === p.charId) || CHARACTERS[0];
+      ctx.save(); ctx.translate(p.x, p.y);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 13px system-ui"; ctx.textAlign = "center"; ctx.fillText(p.name, 0, -32);
+      ctx.fillStyle = "#1e293b"; ctx.fillRect(-20, -26, 40, 5);
+      ctx.fillStyle = "#22c55e"; ctx.fillRect(-20, -26, 40 * Math.max(0, p.hp / (cd.maxHp || 100)), 5);
+      ctx.rotate(p.angle);
+      ctx.fillStyle = cd.accent === "ben10" ? "#166534" : "#475569"; ctx.fillRect(12, -4, 22, 8);
+      ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fillStyle = cd.bodyColor; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = cd.trimColor; ctx.stroke();
+
+      if (cd.accent === "glasses") { ctx.fillStyle = "#bae6fd"; ctx.fillRect(8, -10, 5, 8); ctx.fillRect(8, 2, 5, 8); }
+      else if (cd.accent === "shades") { ctx.fillStyle = "#020617"; ctx.fillRect(8, -11, 6, 22); }
+      else if (cd.accent === "stripes") { ctx.fillStyle = "#f8fafc"; ctx.fillRect(-14, -16, 24, 3); ctx.fillRect(-14, 13, 24, 3); }
+      else if (cd.accent === "ben10") {
+        ctx.fillStyle = "#090d16"; ctx.fillRect(-18, -4, 36, 8);
+        ctx.beginPath(); ctx.arc(4, -17, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#4ade80"; ctx.beginPath(); ctx.arc(4, -17, 3.8, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.fillStyle = "#14532d"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.save(); ctx.translate(canvas.width / 2 - me.x, canvas.height / 2 - me.y);
+      ctx.fillStyle = "#166534"; ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+      ctx.strokeStyle = "rgba(255,255,255,0.06)"; ctx.lineWidth = 1;
+      for (let x = 0; x <= MAP_SIZE; x += 100) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, MAP_SIZE); ctx.stroke(); }
+      for (let y = 0; y <= MAP_SIZE; y += 100) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(MAP_SIZE, y); ctx.stroke(); }
+
+      crates.forEach(c => {
+        if (!c.active) return;
+        ctx.fillStyle = "#ef4444"; ctx.fillRect(c.x - 14, c.y - 14, 28, 28);
+        ctx.fillStyle = "#fff"; ctx.fillRect(c.x - 3, c.y - 9, 6, 18); ctx.fillRect(c.x - 9, c.y - 3, 18, 6);
+      });
+      obstacles.forEach(o => { ctx.fillStyle = "#334155"; ctx.fillRect(o.x, o.y, o.w, o.h); ctx.strokeStyle = "#64748b"; ctx.lineWidth = 2; ctx.strokeRect(o.x, o.y, o.w, o.h); });
+      bullets.forEach(b => { ctx.fillStyle = b.color || "#fde047"; ctx.beginPath(); ctx.arc(b.x, b.y, 4.5, 0, Math.PI * 2); ctx.fill(); });
+      Object.values(remotePlayers).forEach(rp => { if (rp.alive) drawCharacter(rp); });
+      if (me.alive) drawCharacter(me);
+
+      ctx.beginPath(); ctx.arc(zone.x, zone.y, Math.max(0, zone.r), 0, Math.PI * 2); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 6; ctx.stroke();
+      ctx.restore();
+
+      if (inputMode.startsWith("PC")) {
+        ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.beginPath();
+        ctx.arc(mouseScreen.x, mouseScreen.y, 12, 0, Math.PI * 2);
+        ctx.moveTo(mouseScreen.x - 18, mouseScreen.y); ctx.lineTo(mouseScreen.x + 18, mouseScreen.y);
+        ctx.moveTo(mouseScreen.x, mouseScreen.y - 18); ctx.lineTo(mouseScreen.x, mouseScreen.y + 18); ctx.stroke();
+      }
+      [leftJoy, rightJoy].forEach(j => {
+        if (!j.active) return;
+        ctx.beginPath(); ctx.arc(j.startX, j.startY, 44, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fill();
+        ctx.beginPath(); ctx.arc(j.startX + Math.max(-35, Math.min(35, j.dx)), j.startY + Math.max(-35, Math.min(35, j.dy)), 20, 0, Math.PI * 2); ctx.fillStyle = "rgba(56,189,248,0.65)"; ctx.fill();
+      });
+    }
+  </script>
+</body>
+</html>
+
